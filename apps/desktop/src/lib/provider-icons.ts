@@ -6,6 +6,7 @@ import ollamaIcon from "@/assets/providers/ollama.svg";
 import openaiIcon from "@/assets/providers/openai.svg";
 import qwenIcon from "@/assets/providers/qwen.svg";
 import zhipuIcon from "@/assets/providers/zhipu-color.svg";
+import { isAgentId } from "@/lib/agent-accounts";
 
 interface ProviderIconInput {
   label?: string | null;
@@ -31,6 +32,8 @@ function isGenericOpenAiLabel(label?: string | null) {
 }
 
 export function getProviderDisplayName(input: ProviderIconInput): string {
+  if (isAgentId(input.baseUrl) && input.label) return input.label;
+
   const haystack = providerHaystack(input);
 
   if (
@@ -98,6 +101,10 @@ export function getProviderDisplayName(input: ProviderIconInput): string {
 }
 
 export function getProviderIconSrc(input: ProviderIconInput): string | null {
+  if (isAgentId(input.baseUrl)) {
+    return input.baseUrl === "agent:antigravity" ? geminiIcon : openaiIcon;
+  }
+
   const haystack = providerHaystack(input);
 
   if (

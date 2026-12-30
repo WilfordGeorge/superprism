@@ -61,6 +61,8 @@ interface ClaudeSetupState {
   providerBaseUrl: string | null;
   claudeProviderConfigured: boolean;
   openAiCredentials: OpenAiCompatibleCredentialInfo[];
+  /** Signed-in Codex and Antigravity logins, or null until they are first read. */
+  agentAccounts: OpenAiCompatibleCredentialInfo[] | null;
   activeOpenAiCredentialId: string | null;
 
   // Install progress
@@ -195,6 +197,17 @@ function advanceSteps(
 
 // ─── Store ───
 
+async function loadAgentAccounts(): Promise<OpenAiCompatibleCredentialInfo[]> {
+  try {
+    const accounts = await invoke<OpenAiCompatibleCredentialInfo[]>(
+      "list_agent_accounts",
+    );
+    return accounts ?? [];
+  } catch {
+    return [];
+  }
+}
+
 export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
   status: "checking",
   isInstalling: false,
@@ -209,6 +222,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
   providerBaseUrl: null,
   claudeProviderConfigured: false,
   openAiCredentials: [],
+  agentAccounts: null,
   activeOpenAiCredentialId: null,
 
   installSteps: [],
@@ -229,6 +243,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
       } catch {
         openAiCredentials = [];
       }
+      set({ agentAccounts: await loadAgentAccounts() });
       const activeOpenAiCredentialId =
         openAiCredentials.find(
           (credential) =>
@@ -299,6 +314,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
       set({
         status: "error",
         error: err?.message || String(err),
+        agentAccounts: get().agentAccounts ?? [],
       });
     }
   },

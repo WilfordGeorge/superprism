@@ -238,10 +238,8 @@ export function ProjectPicker() {
         >
           {!isSidebarCollapsed && (
             <div className="flex min-w-0 items-center gap-2">
-              <img src="/icon-192.png" alt="ClaudePrism" className="size-6" />
-              <span className="truncate font-semibold text-sm">
-                ClaudePrism
-              </span>
+              <img src="/icon-192.png" alt="SuperPrism" className="size-6" />
+              <span className="truncate font-semibold text-sm">SuperPrism</span>
             </div>
           )}
           <Button
@@ -296,17 +294,17 @@ export function ProjectPicker() {
           )}
         >
           {isSidebarCollapsed ? (
-            <img src="/icon-192.png" alt="ClaudePrism" className="size-4" />
+            <img src="/icon-192.png" alt="SuperPrism" className="size-4" />
           ) : (
             <>
-              <span className="truncate">ClaudePrism v{appVersion}</span>
+              <span className="truncate">SuperPrism v{appVersion}</span>
               <div className="flex shrink-0 items-center gap-1">
                 <Button variant="ghost" size="icon" className="size-6" asChild>
                   <a
-                    href="https://github.com/delibae/claude-prism"
+                    href="https://github.com/WilfordGeorge/superprism"
                     target="_blank"
                     rel="noopener noreferrer"
-                    title="GitHub"
+                    title="SuperPrism on GitHub (based on ClaudePrism)"
                   >
                     <GithubIcon className="size-3.5" />
                   </a>
@@ -1085,7 +1083,7 @@ function EnvironmentStatus({ appVersion }: { appVersion: string }) {
 
         <StatusRow
           ok={true}
-          label="ClaudePrism"
+          label="SuperPrism"
           detail={appVersion ? `v${appVersion}` : "Checking..."}
         />
       </div>

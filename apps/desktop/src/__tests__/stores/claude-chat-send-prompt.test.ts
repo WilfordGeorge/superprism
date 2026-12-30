@@ -277,6 +277,51 @@ describe("useClaudeChatStore.sendPrompt context assembly", () => {
     );
   });
 
+  it.each([
+    ["Claude Code to Codex", CLAUDE_CODE_PROVIDER_ID, "agent:codex"],
+    [
+      "one Codex account to another",
+      "openai-compatible:agent:codex",
+      "agent:codex-2",
+    ],
+  ])("hands the conversation over when switching from %s", async (_name, from, to) => {
+    const earlier = {
+      sessionId: "session-1",
+      messages: [
+        {
+          type: "user" as const,
+          message: {
+            content: [{ type: "text" as const, text: "Earlier question" }],
+          },
+        },
+      ],
+    };
+    useClaudeChatStore.setState((state) => ({
+      ...earlier,
+      selectedProviderCredentialId: to,
+      tabs: state.tabs.map((tab) => ({
+        ...tab,
+        ...earlier,
+        providerKey: `openai-compatible:${to}`,
+        sessionProviderKey: from,
+      })),
+    }));
+
+    await useClaudeChatStore.getState().sendPrompt("Continue");
+
+    expect(invoke).toHaveBeenCalledWith(
+      "execute_claude_code",
+      expect.objectContaining({
+        prompt: expect.stringContaining("Earlier question"),
+        providerCredentialId: to,
+      }),
+    );
+    expect(invoke).not.toHaveBeenCalledWith(
+      "resume_claude_code",
+      expect.anything(),
+    );
+  });
+
   it("passes an OpenAI-compatible model override with the provider credential", async () => {
     useClaudeChatStore.getState().setSelectedProviderCredentialId("qwen-cred");
     useClaudeChatStore.setState({

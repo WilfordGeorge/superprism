@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { resolveTexRoot, type ProjectFile } from "@/stores/document-store";
+import { useSettingsStore } from "@/stores/settings-store";
 import { createLogger } from "@/lib/debug/logger";
 
 const log = createLogger("latex");
@@ -34,10 +35,37 @@ export function formatCompileError(error: unknown): string {
       : "Compilation failed";
 }
 
+/**
+ * Compiles with the chosen engine. If the built-in engine fails and MiKTeX or TeX Live
+ * is installed, that is tried too, and kept as the default when it succeeds.
+ */
 export async function compileLatex(
   projectDir: string,
   mainFile: string = "main.tex",
   useTexlive: boolean = false,
+): Promise<Uint8Array> {
+  try {
+    return await runCompiler(projectDir, mainFile, useTexlive);
+  } catch (error) {
+    if (useTexlive) throw error;
+    const installed = await detectTexlive().catch(() => null);
+    if (!installed?.available) throw error;
+    log.info("Built-in engine failed; trying the installed LaTeX");
+    try {
+      const pdf = await runCompiler(projectDir, mainFile, true);
+      useSettingsStore.getState().setCompilerBackend("texlive");
+      return pdf;
+    } catch {
+      // Both engines failed, so the document itself is the likely cause.
+      throw error;
+    }
+  }
+}
+
+async function runCompiler(
+  projectDir: string,
+  mainFile: string,
+  useTexlive: boolean,
 ): Promise<Uint8Array> {
   log.info(
     `Compiling ${mainFile} (backend: ${useTexlive ? "texlive" : "tectonic"})`,

@@ -1,33 +1,26 @@
 # Changelog
 
-## \[0.5.3]
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-- [`da6214c`](https://github.com/delibae/claude-prism/commit/da6214cc7da52ea9144843f7a670a1e307dc4b8f) Enable covector publish flow for automatic GitHub release and tag creation
+## [0.1.0] - 2026-12-30
 
-### Dependencies
+First version, based on ClaudePrism 1.3.1.
 
-- Upgraded to `claude-prism-desktop@0.5.3`
+### Added
 
-## \[0.5.2]
+- Codex and Antigravity in the chat, through their own command-line tools and existing logins.
+- A choice of Codex account, with the earlier conversation passed on when the account changes.
+- Review of every text file an agent changes, including changes made by shell commands.
+- Saved Codex and Antigravity chats in the history list.
+- A second attempt with MiKTeX or TeX Live when the built-in LaTeX engine fails.
 
-- [`fe1e5d8`](https://github.com/delibae/claude-prism/commit/fe1e5d86852d6f6c1e57454f5621bf32d1d41761) Fix CI release pipeline to auto-create GitHub releases and tags via covector
+### Changed
 
-### Dependencies
+- The name, icon, app ID and settings folder, so SuperPrism installs beside ClaudePrism.
+- The installer no longer needs administrator rights.
+- Open files are no longer reloaded while an agent is working, which kept some edits out of the review screen.
 
-- Upgraded to `claude-prism-desktop@0.5.2`
+### Removed
 
-## \[0.5.1]
-
-- [`2731936`](https://github.com/delibae/claude-prism/commit/27319367a6c0198f20ab9b88cb953334acb039ee) Add ErrorBoundary with fallback UI, improve error handling, fix security vulnerabilities, and add aria-labels for accessibility
-
-### Dependencies
-
-- Upgraded to `claude-prism-desktop@0.5.1`
-
-## \[0.5.0]
-
-- [`e9158be`](https://github.com/delibae/claude-prism/commit/e9158be53a8dc4d3142cf640a8dc1a8284e350c0) Initial release with LaTeX editor, PDF preview, and Claude AI integration
-
-### Dependencies
-
-- Upgraded to `claude-prism-desktop@0.5.0`
+- ClaudePrism's update check, which would have replaced SuperPrism with the original.
+- The macOS and Linux builds.

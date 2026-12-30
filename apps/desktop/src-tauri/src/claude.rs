@@ -1,3 +1,4 @@
+use crate::agents;
 use crate::anthropic_proxy::{start_openai_anthropic_proxy, OpenAiProxyCredential};
 pub use crate::claude_process::{kill_process_for_window, ClaudeProcessState};
 use crate::claude_process::{
@@ -72,6 +73,12 @@ pub struct OpenAiCompatibleCredentialInfo {
 pub struct OpenAiCompatibleModelInfo {
     id: String,
     metadata: Value,
+}
+
+impl OpenAiCompatibleModelInfo {
+    pub(crate) fn new(id: String, metadata: Value) -> Self {
+        Self { id, metadata }
+    }
 }
 
 const PROVIDER_CLAUDE_CODE: &str = "claude-code";
@@ -418,7 +425,7 @@ fn get_claude_prism_auth_path() -> Result<PathBuf, String> {
     let config_dir = dirs::config_dir()
         .or_else(dirs::home_dir)
         .ok_or("Could not find config directory")?;
-    Ok(config_dir.join("ClaudePrism").join("anthropic-auth.json"))
+    Ok(config_dir.join("SuperPrism").join("anthropic-auth.json"))
 }
 
 fn read_claude_prism_auth_config() -> Result<ClaudePrismAuthConfig, String> {
@@ -1015,6 +1022,9 @@ pub async fn list_openai_compatible_models(
 pub async fn list_openai_compatible_credential_models(
     credential_id: String,
 ) -> Result<Vec<OpenAiCompatibleModelInfo>, String> {
+    if agents::is_agent_id(Some(&credential_id)) {
+        return agents::list_models(&credential_id).await;
+    }
     let config = read_claude_prism_auth_config()?;
     let credential = normalized_openai_compatible_credentials(&config)
         .into_iter()
@@ -1193,7 +1203,7 @@ pub async fn set_active_openai_compatible_credential(credential_id: String) -> R
 /// Windows CREATE_NO_WINDOW flag to prevent console windows from flashing
 /// when spawning child processes (e.g. Claude CLI, cmd.exe, node.exe).
 #[cfg(target_os = "windows")]
-const CREATE_NO_WINDOW: u32 = 0x08000000;
+pub(crate) const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -1718,7 +1728,7 @@ const LINUX_DESKTOP_ENV_VARS: &[&str] = &[
 /// 2. Restores original environment variables when running inside an AppImage
 /// 3. Passes through Linux desktop environment variables (DISPLAY, XDG_*, etc.)
 #[cfg(target_os = "linux")]
-fn sanitize_appimage_env(cmd: &mut std::process::Command) {
+pub(crate) fn sanitize_appimage_env(cmd: &mut std::process::Command) {
     cmd.stdin(std::process::Stdio::null());
 
     if std::env::var("APPIMAGE").is_ok() {
@@ -1830,7 +1840,7 @@ fn new_sync_command(program: &str) -> std::process::Command {
 /// directory and common user tool dirs (Homebrew, ~/.local/bin, nvm, ...).
 /// GUI launches get a minimal PATH, so without this an npm-installed `claude`
 /// (`#!/usr/bin/env node`) can't find `node` (#87, #90, #118).
-fn tool_augmented_path(program: &str) -> String {
+pub(crate) fn tool_augmented_path(program: &str) -> String {
     // Strip nul bytes from inherited PATH to prevent spawn failures
     let mut current_path = strip_nul(&std::env::var("PATH").unwrap_or_default()).into_owned();
     #[cfg(target_os = "windows")]
@@ -3114,6 +3124,7 @@ async fn execute_openai_compatible_via_claude_proxy(
             provider_credential_id: credential.id,
             model: credential.model,
         }),
+        None,
     )
     .await
 }
@@ -3183,6 +3194,7 @@ async fn execute_openai_compatible_via_native_anthropic(
             provider_credential_id: credential.id,
             model: credential.model,
         }),
+        None,
     )
     .await
 }
@@ -3327,6 +3339,21 @@ pub async fn execute_claude_code(
     provider_credential_id: Option<String>,
     provider_model_override: Option<String>,
 ) -> Result<(), String> {
+    if agents::is_agent_id(provider_credential_id.as_deref()) {
+        return agents::run(
+            window,
+            provider_credential_id.as_deref().unwrap_or_default(),
+            agents::AgentRequest {
+                project_path,
+                prompt,
+                tab_id,
+                session_id: None,
+                model: provider_model_override,
+                effort_level,
+            },
+        )
+        .await;
+    }
     if let Some(mut credential) =
         stored_openai_compatible_credential_by_id(provider_credential_id.as_deref())?
     {
@@ -3356,7 +3383,7 @@ pub async fn execute_claude_code(
     args.extend(common_claude_args());
 
     let cmd = create_command(&claude_path, args, &project_path, effort_level.as_deref());
-    spawn_claude_process(window, cmd, tab_id, stdin_payload, None).await
+    spawn_claude_process(window, cmd, tab_id, stdin_payload, None, None).await
 }
 
 #[tauri::command]
@@ -3370,6 +3397,9 @@ pub async fn continue_claude_code(
     provider_credential_id: Option<String>,
     provider_model_override: Option<String>,
 ) -> Result<(), String> {
+    if agents::is_agent_id(provider_credential_id.as_deref()) {
+        return Err("Open the earlier chat from the history list to continue it.".to_string());
+    }
     if let Some(mut credential) =
         stored_openai_compatible_credential_by_id(provider_credential_id.as_deref())?
     {
@@ -3399,7 +3429,7 @@ pub async fn continue_claude_code(
     args.extend(common_claude_args());
 
     let cmd = create_command(&claude_path, args, &project_path, effort_level.as_deref());
-    spawn_claude_process(window, cmd, tab_id, stdin_payload, None).await
+    spawn_claude_process(window, cmd, tab_id, stdin_payload, None, None).await
 }
 
 #[tauri::command]
@@ -3414,6 +3444,21 @@ pub async fn resume_claude_code(
     provider_credential_id: Option<String>,
     provider_model_override: Option<String>,
 ) -> Result<(), String> {
+    if agents::is_agent_id(provider_credential_id.as_deref()) {
+        return agents::run(
+            window,
+            provider_credential_id.as_deref().unwrap_or_default(),
+            agents::AgentRequest {
+                project_path,
+                prompt,
+                tab_id,
+                session_id: Some(session_id),
+                model: provider_model_override,
+                effort_level,
+            },
+        )
+        .await;
+    }
     if let Some(mut credential) =
         stored_openai_compatible_credential_by_id(provider_credential_id.as_deref())?
     {
@@ -3444,7 +3489,7 @@ pub async fn resume_claude_code(
     args.extend(common_claude_args());
 
     let cmd = create_command(&claude_path, args, &project_path, effort_level.as_deref());
-    spawn_claude_process(window, cmd, tab_id, stdin_payload, None).await
+    spawn_claude_process(window, cmd, tab_id, stdin_payload, None, None).await
 }
 
 #[tauri::command]
@@ -3502,6 +3547,23 @@ fn get_sessions_dir(project_path: &str) -> Result<PathBuf, String> {
     );
 
     Ok(home.join(".claude").join("projects").join(&encoded))
+}
+
+/// Folders that can hold saved chats for a project: Claude Code's own and the agents'.
+fn session_dirs(project_path: &str) -> Result<Vec<PathBuf>, String> {
+    let mut folders = vec![get_sessions_dir(project_path)?];
+    folders.extend(agents::agent_sessions_dir(project_path));
+    Ok(folders)
+}
+
+/// Finds the folder holding one saved chat, falling back to Claude Code's.
+fn session_dir_for(project_path: &str, session_id: &str) -> Result<PathBuf, String> {
+    let file_name = format!("{}.jsonl", session_id);
+    let folders = session_dirs(project_path)?;
+    match folders.iter().find(|folder| folder.join(&file_name).exists()) {
+        Some(folder) => Ok(folder.clone()),
+        None => get_sessions_dir(project_path),
+    }
 }
 
 fn unique_session_migration_target(target: &Path) -> PathBuf {
@@ -3567,9 +3629,19 @@ pub async fn migrate_project_sessions(
     old_project_path: String,
     new_project_path: String,
 ) -> Result<(), String> {
-    let old_sessions_dir = get_sessions_dir(&old_project_path)?;
-    let new_sessions_dir = get_sessions_dir(&new_project_path)?;
+    let folders = session_dirs(&old_project_path)?
+        .into_iter()
+        .zip(session_dirs(&new_project_path)?);
+    for (old_sessions_dir, new_sessions_dir) in folders {
+        migrate_sessions_dir(old_sessions_dir, new_sessions_dir)?;
+    }
+    Ok(())
+}
 
+fn migrate_sessions_dir(
+    old_sessions_dir: PathBuf,
+    new_sessions_dir: PathBuf,
+) -> Result<(), String> {
     if old_sessions_dir == new_sessions_dir || !old_sessions_dir.exists() {
         return Ok(());
     }
@@ -3998,23 +4070,23 @@ pub async fn list_claude_sessions(
         "[session] list_claude_sessions called with project_path={}",
         project_path
     );
-    let sessions_dir = get_sessions_dir(&project_path)?;
-    eprintln!(
-        "[session] sessions_dir={:?} exists={}",
-        sessions_dir,
-        sessions_dir.exists()
-    );
-
-    if !sessions_dir.exists() {
-        eprintln!("[session] sessions_dir does not exist, returning empty");
-        return Ok(Vec::new());
+    let mut candidates = Vec::new();
+    let mut entries = Vec::new();
+    for sessions_dir in session_dirs(&project_path)? {
+        eprintln!(
+            "[session] sessions_dir={:?} exists={}",
+            sessions_dir,
+            sessions_dir.exists()
+        );
+        if !sessions_dir.exists() {
+            continue;
+        }
+        let found = std::fs::read_dir(&sessions_dir)
+            .map_err(|e| format!("Failed to read sessions directory: {}", e))?;
+        entries.extend(found.flatten());
     }
 
-    let mut candidates = Vec::new();
-    let entries = std::fs::read_dir(&sessions_dir)
-        .map_err(|e| format!("Failed to read sessions directory: {}", e))?;
-
-    for entry in entries.flatten() {
+    for entry in entries {
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
             continue;
@@ -4092,7 +4164,7 @@ pub async fn generate_claude_session_title(
         return Err("Invalid session id".to_string());
     }
 
-    let sessions_dir = get_sessions_dir(&project_path)?;
+    let sessions_dir = session_dir_for(&project_path, &session_id)?;
     let session_path = sessions_dir.join(format!("{}.jsonl", session_id));
     if !session_path.exists() {
         return Ok(None);
@@ -4150,7 +4222,7 @@ pub async fn load_session_history(
         "[session] load_session_history called: session_id={} project_path={}",
         session_id, project_path
     );
-    let sessions_dir = get_sessions_dir(&project_path)?;
+    let sessions_dir = session_dir_for(&project_path, &session_id)?;
     let session_path = sessions_dir.join(format!("{}.jsonl", session_id));
     eprintln!(
         "[session] session_path={:?} exists={}",
@@ -4192,7 +4264,7 @@ pub async fn delete_claude_session(project_path: String, session_id: String) -> 
         return Err("Invalid session id".to_string());
     }
 
-    let sessions_dir = get_sessions_dir(&project_path)?;
+    let sessions_dir = session_dir_for(&project_path, &session_id)?;
     let session_path = sessions_dir.join(format!("{}.jsonl", session_id));
 
     if !session_path.exists() {

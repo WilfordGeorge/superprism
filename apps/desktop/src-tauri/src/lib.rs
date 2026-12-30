@@ -1,5 +1,6 @@
 #![recursion_limit = "512"]
 
+mod agents;
 mod anthropic_proxy;
 mod claude;
 mod claude_process;
@@ -184,7 +185,7 @@ fn create_new_window(app: tauri::AppHandle) -> Result<(), String> {
 
     #[allow(unused_mut)]
     let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::default())
-        .title("ClaudePrism")
+        .title("SuperPrism")
         .inner_size(1400.0, 900.0)
         .min_inner_size(800.0, 600.0)
         .zoom_hotkeys_enabled(true)
@@ -407,16 +408,20 @@ fn list_default_projects() -> Result<Vec<ProjectCandidate>, String> {
         return Ok(Vec::new());
     };
 
-    let base = home.join("Documents").join("ClaudePrism");
-    if !base.is_dir() {
-        return Ok(Vec::new());
+    // Papers started in ClaudePrism are listed too, so both apps can open them.
+    let mut projects = Vec::new();
+    let mut entries = Vec::new();
+    for name in ["SuperPrism", "ClaudePrism"] {
+        let base = home.join("Documents").join(name);
+        if !base.is_dir() {
+            continue;
+        }
+        let found = std::fs::read_dir(&base)
+            .map_err(|e| format!("Failed to read default project directory: {}", e))?;
+        entries.extend(found.flatten());
     }
 
-    let mut projects = Vec::new();
-    let entries = std::fs::read_dir(&base)
-        .map_err(|e| format!("Failed to read default project directory: {}", e))?;
-
-    for entry in entries.flatten() {
+    for entry in entries {
         let path = entry.path();
         if !path.is_dir() {
             continue;
@@ -458,7 +463,7 @@ fn open_debug_window(app: tauri::AppHandle) -> Result<(), String> {
 
     let url = WebviewUrl::App("index.html?debug=1".into());
     WebviewWindowBuilder::new(&app, "debug", url)
-        .title("ClaudePrism — Debug")
+        .title("SuperPrism — Debug")
         .inner_size(560.0, 700.0)
         .min_inner_size(400.0, 400.0)
         .zoom_hotkeys_enabled(true)
@@ -560,7 +565,6 @@ pub fn run() {
 
     #[allow(clippy::expect_used)]
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
@@ -599,6 +603,7 @@ pub fn run() {
             latex::compile_latex,
             latex::synctex_edit,
             latex::detect_texlive,
+            agents::list_agent_accounts,
             claude::check_claude_status,
             claude::install_claude_cli,
             claude::login_claude,

@@ -37,7 +37,7 @@ fn open_repo(project_root: &str) -> Result<Repository, String> {
 }
 
 fn default_signature() -> Result<Signature<'static>, String> {
-    Signature::now("ClaudePrism", "history@claudeprism.local")
+    Signature::now("SuperPrism", "history@superprism.local")
         .map_err(|e| format!("Failed to create signature: {}", e))
 }
 

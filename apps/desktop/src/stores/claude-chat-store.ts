@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useDocumentStore } from "./document-store";
 import { useHistoryStore } from "./history-store";
 import { useClaudeSetupStore } from "./claude-setup-store";
+import { isAgentProviderKey } from "@/lib/agent-accounts";
 import { createLogger } from "@/lib/debug/logger";
 
 const log = createLogger("claude");
@@ -366,7 +367,7 @@ function buildProviderSwitchContext(
 
   return [
     "[Provider switch context]",
-    "The conversation below happened earlier in this same ClaudePrism chat before switching model providers.",
+    "The conversation below happened earlier in this same SuperPrism chat before switching model providers.",
     "Use it as prior context. Do not repeat it; answer only the user's latest request after this block.",
     "",
     selected.join("\n\n"),
@@ -792,13 +793,14 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
       !!sessionId &&
       !!previousProviderKey &&
       previousProviderKey !== requestProviderKey;
-    const switchingDirectProviderToClaudeCode =
+    // Each agent login keeps its own chats, so moving to or from one starts a new
+    // chat and passes the earlier conversation along.
+    const startsNewSession =
       providerChanged &&
-      requestProviderKey === CLAUDE_CODE_PROVIDER_ID &&
-      previousProviderKey !== CLAUDE_CODE_PROVIDER_ID;
-    const resumeSessionId = switchingDirectProviderToClaudeCode
-      ? null
-      : (sessionId ?? null);
+      (requestProviderKey === CLAUDE_CODE_PROVIDER_ID ||
+        isAgentProviderKey(requestProviderKey) ||
+        isAgentProviderKey(previousProviderKey));
+    const resumeSessionId = startsNewSession ? null : (sessionId ?? null);
 
     const sendStart = performance.now();
     const streamingStartedAt = Date.now();
@@ -912,7 +914,7 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
       }
       prompt = `${ctx}\n\n${userPrompt}`;
     }
-    if (switchingDirectProviderToClaudeCode) {
+    if (startsNewSession) {
       const priorContext = buildProviderSwitchContext(
         activeTab?.messages ?? [],
       );

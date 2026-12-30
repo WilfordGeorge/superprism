@@ -77,6 +77,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { UvSetupDialog } from "@/components/uv-setup";
 import { createLogger } from "@/lib/debug/logger";
@@ -478,7 +479,11 @@ export function Sidebar({
     if (!projectRoot) return;
 
     const refreshIfVisible = () => {
-      if (document.visibilityState === "visible") {
+      // While an agent works, its edits are read as reviewable changes instead.
+      const isWorking = useClaudeChatStore
+        .getState()
+        .tabs.some((tab) => tab.isStreaming);
+      if (document.visibilityState === "visible" && !isWorking) {
         void runRefreshFiles({ showSpinner: false });
       }
     };
@@ -1454,14 +1459,14 @@ export function Sidebar({
 
           {/* Footer */}
           <div className="flex h-9 items-center justify-between border-sidebar-border border-t px-3 text-muted-foreground text-xs">
-            <span className="truncate">ClaudePrism v{appVersion}</span>
+            <span className="truncate">SuperPrism v{appVersion}</span>
             <div className="flex shrink-0 items-center gap-1">
               <Button variant="ghost" size="icon" className="size-6" asChild>
                 <a
-                  href="https://github.com/delibae/claude-prism"
+                  href="https://github.com/WilfordGeorge/superprism"
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="GitHub"
+                  title="SuperPrism on GitHub (based on ClaudePrism)"
                 >
                   <GithubIcon className="size-3.5" />
                 </a>

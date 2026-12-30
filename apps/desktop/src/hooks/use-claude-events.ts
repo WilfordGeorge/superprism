@@ -18,6 +18,7 @@ import {
   formatCompileError,
 } from "@/lib/latex-compiler";
 import { createLogger } from "@/lib/debug/logger";
+import { isAgentProviderKey } from "@/lib/agent-accounts";
 import { withAuthHint } from "@/lib/claude-errors";
 
 const log = createLogger("claude-event");
@@ -380,18 +381,22 @@ export function useClaudeEvents() {
           const isWindows = navigator.userAgent.includes("Windows");
           chatStore._setError(
             tabId,
-            isDirectProvider
-              ? "AI provider request failed to start. Check the provider API key, Base URL, model name, and model access."
-              : isWindows
-                ? "Claude process failed to start. Check that Claude Code CLI is installed and git-bash is available."
-                : "Claude process failed to start. Check that Claude Code CLI is installed.",
+            isAgentProviderKey(tab.sessionProviderKey)
+              ? "The agent failed to start. Check that its command-line tool is installed and signed in."
+              : isDirectProvider
+                ? "AI provider request failed to start. Check the provider API key, Base URL, model name, and model access."
+                : isWindows
+                  ? "Claude process failed to start. Check that Claude Code CLI is installed and git-bash is available."
+                  : "Claude process failed to start. Check that Claude Code CLI is installed.",
           );
         } else {
           chatStore._setError(
             tabId,
-            isDirectProvider
-              ? "AI provider request stopped unexpectedly. Check the provider API key, model access, Base URL, tool-call support, or rate limits."
-              : "Claude process exited unexpectedly. This may be due to rate limiting or an API error.",
+            isAgentProviderKey(tab.sessionProviderKey)
+              ? "The agent stopped before it finished. It may have reached its usage limit."
+              : isDirectProvider
+                ? "AI provider request stopped unexpectedly. Check the provider API key, model access, Base URL, tool-call support, or rate limits."
+                : "Claude process exited unexpectedly. This may be due to rate limiting or an API error.",
           );
         }
       }

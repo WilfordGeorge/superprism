@@ -1,5 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+
+use crate::agents::AgentStream;
 
 use tauri::{Emitter, Manager, WebviewWindow};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -8,6 +10,9 @@ use tokio::sync::Mutex;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+/// Error lines kept from an agent for a failure message.
+const AGENT_ERROR_LINES: usize = 8;
 
 #[derive(Clone)]
 pub struct ClaudeProcessState {
@@ -68,7 +73,9 @@ pub async fn spawn_claude_process(
     tab_id: String,
     stdin_payload: Option<String>,
     provider_metadata: Option<SpawnProviderMetadata>,
+    agent_stream: Option<AgentStream>,
 ) -> Result<(), String> {
+    let is_agent = agent_stream.is_some();
     let window_label = window.label().to_string();
     let process_key = process_key(&window_label, &tab_id);
 
@@ -81,10 +88,14 @@ pub async fn spawn_claude_process(
             "[claude-spawn] Failed to spawn process for tab {}: {}",
             tab_id, e
         );
-        format!(
-            "Failed to spawn Claude process: {}. Is Claude Code CLI installed?",
-            e
-        )
+        if is_agent {
+            format!("Failed to start the agent's command-line tool: {}", e)
+        } else {
+            format!(
+                "Failed to spawn Claude process: {}. Is Claude Code CLI installed?",
+                e
+            )
+        }
     })?;
 
     if let Some(payload) = stdin_payload {
@@ -130,12 +141,26 @@ pub async fn spawn_claude_process(
     let result_success_stdout = result_success_holder.clone();
     let tab_id_stdout = tab_id.clone();
     let provider_metadata_stdout = provider_metadata.clone();
+    let mut agent_stream = agent_stream;
     let stdout_task = tokio::spawn(async move {
         let mut lines = stdout_reader.lines();
         let mut line_count: u64 = 0;
         while let Ok(Some(mut line)) = lines.next_line().await {
             line_count += 1;
             let elapsed = start_time.elapsed().as_secs_f64();
+
+            if let Some(stream) = agent_stream.as_mut() {
+                for data in stream.on_line(&line) {
+                    let _ = win_stdout.emit(
+                        "claude-output",
+                        ClaudeOutputEvent {
+                            tab_id: tab_id_stdout.clone(),
+                            data,
+                        },
+                    );
+                }
+                continue;
+            }
 
             if let Ok(mut msg) = serde_json::from_str::<serde_json::Value>(&line) {
                 let msg_type = msg.get("type").and_then(|v| v.as_str()).unwrap_or("?");
@@ -194,19 +219,30 @@ pub async fn spawn_claude_process(
             line_count,
             start_time.elapsed().as_secs_f64()
         );
+        agent_stream
     });
 
     let win_stderr = window.clone();
     let tab_id_stderr = tab_id.clone();
     let stderr_task = tokio::spawn(async move {
+        let mut tail: VecDeque<String> = VecDeque::new();
         let mut lines = stderr_reader.lines();
         while let Ok(Some(line)) = lines.next_line().await {
             eprintln!(
                 "[claude-stderr] [{}] +{:.1}s {}",
                 tab_id_stderr,
                 start_time.elapsed().as_secs_f64(),
-                &line[..line.len().min(200)]
+                line.chars().take(200).collect::<String>()
             );
+            if is_agent {
+                // These tools print progress and warnings here, so the text is only
+                // shown when a run fails without explaining why.
+                tail.push_back(line);
+                if tail.len() > AGENT_ERROR_LINES {
+                    tail.pop_front();
+                }
+                continue;
+            }
             let _ = win_stderr.emit(
                 "claude-error",
                 ClaudeErrorEvent {
@@ -215,6 +251,7 @@ pub async fn spawn_claude_process(
                 },
             );
         }
+        Vec::from(tail)
     });
 
     let process_arc_wait = process_arc.clone();
@@ -223,14 +260,25 @@ pub async fn spawn_claude_process(
     let tab_id_wait = tab_id;
     let result_success_wait = result_success_holder.clone();
     tokio::spawn(async move {
-        let _ = stdout_task.await;
-        let _ = stderr_task.await;
+        let agent_stream = stdout_task.await.ok().flatten();
+        let stderr_tail = stderr_task.await.unwrap_or_default();
 
         let mut processes = process_arc_wait.lock().await;
         let success = if let Some(mut child) = processes.remove(&process_key_wait) {
             match child.wait().await {
                 Ok(status) => {
                     let exit_success = status.success();
+                    if let Some(mut stream) = agent_stream {
+                        for data in stream.on_exit(exit_success, &stderr_tail) {
+                            let _ = win_wait.emit(
+                                "claude-output",
+                                ClaudeOutputEvent {
+                                    tab_id: tab_id_wait.clone(),
+                                    data,
+                                },
+                            );
+                        }
+                    }
                     let result_success = result_success_wait.lock().ok().and_then(|guard| *guard);
                     let success = exit_success || result_success == Some(true);
                     eprintln!(

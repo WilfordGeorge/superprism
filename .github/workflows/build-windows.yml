@@ -1,0 +1,101 @@
+name: Build Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Test the interface
+        run: pnpm --filter @claude-prism/desktop exec vitest run
+
+      - name: Set the library folder
+        shell: bash
+        run: echo "VCPKG_INSTALLED=$VCPKG_INSTALLATION_ROOT/installed" >> $GITHUB_ENV
+
+      - name: Restore the LaTeX libraries
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.VCPKG_INSTALLED }}
+          key: vcpkg-win-v1
+
+      - name: Build the LaTeX libraries
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          VCPKG_BINARY_SOURCES: "clear"
+        run: |
+          vcpkg install "harfbuzz[graphite2]:x64-windows-static-release" \
+            fontconfig:x64-windows-static-release \
+            freetype:x64-windows-static-release \
+            icu:x64-windows-static-release
+
+      - name: Save the LaTeX libraries
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.VCPKG_INSTALLED }}
+          key: vcpkg-win-v1
+
+      - name: Set the build environment
+        shell: bash
+        run: |
+          echo "TECTONIC_DEP_BACKEND=vcpkg" >> $GITHUB_ENV
+          echo "VCPKG_ROOT=$VCPKG_INSTALLATION_ROOT" >> $GITHUB_ENV
+          echo "VCPKGRS_TRIPLET=x64-windows-static-release" >> $GITHUB_ENV
+          echo "VCPKG_DEFAULT_HOST_TRIPLET=x64-windows-static-release" >> $GITHUB_ENV
+          echo "RUSTFLAGS=-Ctarget-feature=+crt-static" >> $GITHUB_ENV
+          echo "CXXFLAGS=/std:c++17" >> $GITHUB_ENV
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: Build the app
+        shell: bash
+        env:
+          ZOTERO_CONSUMER_KEY: ${{ secrets.ZOTERO_CONSUMER_KEY }}
+          ZOTERO_CONSUMER_SECRET: ${{ secrets.ZOTERO_CONSUMER_SECRET }}
+        run: pnpm --filter @claude-prism/desktop tauri build --target x86_64-pc-windows-msvc
+
+      - name: Collect the installer
+        shell: bash
+        run: |
+          mkdir installer
+          cp apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe installer/SuperPrism-setup.exe
+          cd installer && sha256sum SuperPrism-setup.exe | tee SuperPrism-setup.exe.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: superprism-windows
+          path: installer/*
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" installer/* --title "SuperPrism $GITHUB_REF_NAME" --notes-file apps/desktop/CHANGELOG.md

@@ -55,6 +55,7 @@ import {
   getProviderDisplayName,
   getProviderIconSrc,
 } from "@/lib/provider-icons";
+import { isAgentId } from "@/lib/agent-accounts";
 import {
   getModelCapabilities,
   isChatModelOption,
@@ -285,6 +286,11 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
     [queuedGuidance],
   );
   const openAiCredentials = useClaudeSetupStore((s) => s.openAiCredentials);
+  const agentAccounts = useClaudeSetupStore((s) => s.agentAccounts);
+  const providerOptions = useMemo(
+    () => [...(agentAccounts ?? []), ...openAiCredentials],
+    [agentAccounts, openAiCredentials],
+  );
   const activeOpenAiCredentialId = useClaudeSetupStore(
     (s) => s.activeOpenAiCredentialId,
   );
@@ -297,7 +303,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   const configuredOpenAiCredential =
     selectedProviderCredentialId &&
     selectedProviderCredentialId !== CLAUDE_CODE_PROVIDER_ID
-      ? (openAiCredentials.find(
+      ? (providerOptions.find(
           (credential) => credential.id === selectedProviderCredentialId,
         ) ?? null)
       : null;
@@ -417,7 +423,8 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
     const selectedOpenAiCredentialMissing =
       selectedProviderCredentialId &&
       selectedProviderCredentialId !== CLAUDE_CODE_PROVIDER_ID &&
-      !openAiCredentials.some(
+      !(isAgentId(selectedProviderCredentialId) && agentAccounts === null) &&
+      !providerOptions.some(
         (credential) => credential.id === selectedProviderCredentialId,
       );
     const selectedClaudeUnavailable =
@@ -437,8 +444,9 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
       );
     }
   }, [
+    agentAccounts,
     fallbackProviderCredential?.id,
-    openAiCredentials,
+    providerOptions,
     providerKind,
     selectedProviderCredentialId,
     setSelectedProviderCredentialId,
@@ -928,7 +936,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
             const fileName = safePastedFileName(file, index);
             const tempRoot = await join(
               await tempDir(),
-              "ClaudePrism",
+              "SuperPrism",
               "chat-pastes",
             );
             if (!(await exists(tempRoot))) {
@@ -1400,7 +1408,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                   </button>
                 )}
 
-                {openAiCredentials.map((credential) => {
+                {providerOptions.map((credential) => {
                   const active =
                     selectedProviderCredential?.id === credential.id;
                   const displayName = getProviderDisplayName({
@@ -1461,25 +1469,27 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
                         {active && <CheckIcon className="size-3 shrink-0" />}
-                        <button
-                          type="button"
-                          className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          aria-label={`Delete ${displayName}`}
-                          title="Delete provider"
-                          disabled={!!deletingProviderId}
-                          onClick={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            setProviderDeleteError(null);
-                            setProviderDeleteTarget(credential);
-                          }}
-                        >
-                          {isDeleting ? (
-                            <Loader2Icon className="size-3.5 animate-spin" />
-                          ) : (
-                            <Trash2Icon className="size-3.5" />
-                          )}
-                        </button>
+                        {!isAgentId(credential.id) && (
+                          <button
+                            type="button"
+                            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-label={`Delete ${displayName}`}
+                            title="Delete provider"
+                            disabled={!!deletingProviderId}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              setProviderDeleteError(null);
+                              setProviderDeleteTarget(credential);
+                            }}
+                          >
+                            {isDeleting ? (
+                              <Loader2Icon className="size-3.5 animate-spin" />
+                            ) : (
+                              <Trash2Icon className="size-3.5" />
+                            )}
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -1661,7 +1671,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
               <span className="font-mono text-foreground">
                 {providerDeleteTarget?.model || "unknown"}
               </span>
-              ? The API key will be removed from ClaudePrism.
+              ? The API key will be removed from SuperPrism.
             </DialogDescription>
           </DialogHeader>
           {providerDeleteError && (
